@@ -56,6 +56,7 @@ enum class kernel_build_option : int {
   amdgpu_target_device,
 
   spirv_dynamic_local_mem_allocation_size,
+  spirv_allowed_extensions,
 
   host_vector_math_library,
 

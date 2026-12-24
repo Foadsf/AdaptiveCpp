@@ -11,6 +11,8 @@
 #ifndef HIPSYCL_OCL_HARDWARE_MANAGER_HPP
 #define HIPSYCL_OCL_HARDWARE_MANAGER_HPP
 
+#include <optional>
+#include <string>
 #include <vector>
 #include <memory>
 
@@ -74,6 +76,9 @@ public:
   bool has_native_fp32_atomics() const;
   bool has_native_fp64_atomics() const;
   uint64_t get_device_uid() const;
+  /// \return Comma-separated list of the SPIR-V extensions that generated code
+  /// may use, or an empty optional if there is no restriction.
+  const std::optional<std::string>& get_allowed_spirv_extensions() const;
 
   void init_allocator(ocl_hardware_manager* mgr);
 private:
@@ -90,6 +95,7 @@ private:
   bool _has_native_fp32_atomics;
   bool _has_native_fp64_atomics;
   uint64_t _device_uid;
+  std::optional<std::string> _allowed_spirv_extensions;
 };
 
 class ocl_hardware_manager : public backend_hardware_manager

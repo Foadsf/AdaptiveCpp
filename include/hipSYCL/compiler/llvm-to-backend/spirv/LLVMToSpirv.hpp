@@ -14,6 +14,7 @@
 
 #include "../LLVMToBackend.hpp"
 
+#include <optional>
 #include <vector>
 #include <string>
 
@@ -43,6 +44,8 @@ private:
   std::vector<std::string> KernelNames;
   unsigned DynamicLocalMemSize = 0;
   bool UseIntelLLVMSpirvArgs = false;
+  // Comma-separated list. If unset, all extensions are allowed.
+  std::optional<std::string> AllowedSpirvExtensions;
   bool WrapPointerArguments = false;
 };
 

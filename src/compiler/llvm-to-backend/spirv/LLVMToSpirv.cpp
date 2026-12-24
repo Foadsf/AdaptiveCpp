@@ -21,6 +21,7 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/GlobalVariable.h>
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/IR/Attributes.h>
@@ -53,26 +54,71 @@ static const char* DynamicLocalMemArrayName = "__acpp_sscp_spirv_dynamic_local_m
 #define SPIRV_INTEL_LONG_CONSTANT_EXT_NAME "SPV_INTEL_long_constant_composite"
 #endif
 
-void appendIntelLLVMSpirvOptions(llvm::SmallVector<std::string>& out) {
+// SPIR-V extensions that llvm-spirv may use if the target supports them
+constexpr const char* SpirvExtensions[] = {
+  "SPV_EXT_shader_atomic_float_add",
+  "SPV_EXT_shader_atomic_float_min_max",
+  "SPV_KHR_no_integer_wrap_decoration",
+  "SPV_KHR_float_controls",
+  "SPV_KHR_expect_assume",
+  "SPV_INTEL_subgroups",
+  "SPV_INTEL_media_block_io",
+  "SPV_INTEL_device_side_avc_motion_estimation",
+  "SPV_INTEL_fpga_loop_controls",
+  "SPV_INTEL_fpga_memory_attributes",
+  "SPV_INTEL_fpga_memory_accesses",
+  "SPV_INTEL_unstructured_loop_controls",
+  "SPV_INTEL_fpga_reg",
+  "SPV_INTEL_blocking_pipes",
+  "SPV_INTEL_function_pointers",
+  "SPV_INTEL_kernel_attributes",
+  "SPV_INTEL_io_pipes",
+  "SPV_INTEL_inline_assembly",
+  "SPV_INTEL_arbitrary_precision_integers",
+  "SPV_INTEL_float_controls2",
+  "SPV_INTEL_vector_compute",
+  "SPV_INTEL_fast_composite",
+  "SPV_INTEL_fpga_buffer_location",
+  "SPV_INTEL_joint_matrix",
+  "SPV_INTEL_arbitrary_precision_fixed_point",
+  "SPV_INTEL_arbitrary_precision_floating_point",
+  "SPV_INTEL_variable_length_array",
+  "SPV_INTEL_fp_fast_math_mode",
+  "SPV_INTEL_fpga_cluster_attributes",
+  "SPV_INTEL_loop_fuse",
+  SPIRV_INTEL_LONG_CONSTANT_EXT_NAME,
+  "SPV_INTEL_fpga_invocation_pipelining_attributes",
+  "SPV_INTEL_fpga_dsp_control",
+  "SPV_INTEL_arithmetic_fence",
+  "SPV_INTEL_runtime_aligned",
+  "SPV_INTEL_optnone",
+  "SPV_INTEL_token_type",
+  "SPV_INTEL_bfloat16_conversion",
+  "SPV_INTEL_hw_thread_queries",
+  "SPV_INTEL_memory_access_aliasing",
+  "SPV_EXT_relaxed_printf_string_address_space"
+};
+
+std::string getSpirvExtensionOption(const std::optional<std::string>& AllowedExtensions) {
+  llvm::SmallVector<llvm::StringRef, 16> Allowed;
+  if(AllowedExtensions)
+    llvm::StringRef{*AllowedExtensions}.split(Allowed, ',', -1, false);
+
+  std::string Result = "-spirv-ext=-all";
+  for(const char* Extension : SpirvExtensions) {
+    if(!AllowedExtensions || llvm::is_contained(Allowed, llvm::StringRef{Extension}))
+      Result += std::string{",+"} + Extension;
+  }
+  return Result;
+}
+
+void appendIntelLLVMSpirvOptions(llvm::SmallVector<std::string>& out,
+                                 const std::optional<std::string>& AllowedExtensions) {
   llvm::SmallVector<std::string> Args {"-spirv-max-version=1.3",
       "-spirv-debug-info-version=ocl-100",
       "-spirv-allow-extra-diexpressions",
       "-spirv-allow-unknown-intrinsics=llvm.genx.",
-      "-spirv-ext=-all,+SPV_EXT_shader_atomic_float_add,+SPV_EXT_shader_atomic_float_min_max,+SPV_"
-      "KHR_no_integer_wrap_decoration,+SPV_KHR_float_controls,+SPV_KHR_expect_assume,+SPV_INTEL_"
-      "subgroups,+SPV_INTEL_media_block_io,+SPV_INTEL_device_side_avc_motion_estimation,+SPV_INTEL_"
-      "fpga_loop_controls,+SPV_INTEL_fpga_memory_attributes,+SPV_INTEL_fpga_memory_accesses,+SPV_"
-      "INTEL_unstructured_loop_controls,+SPV_INTEL_fpga_reg,+SPV_INTEL_blocking_pipes,+SPV_INTEL_"
-      "function_pointers,+SPV_INTEL_kernel_attributes,+SPV_INTEL_io_pipes,+SPV_INTEL_inline_"
-      "assembly,+SPV_INTEL_arbitrary_precision_integers,+SPV_INTEL_float_controls2,+SPV_INTEL_"
-      "vector_compute,+SPV_INTEL_fast_composite,+SPV_INTEL_fpga_buffer_location,+SPV_INTEL_joint_"
-      "matrix,+SPV_INTEL_arbitrary_precision_fixed_point,+SPV_INTEL_arbitrary_precision_floating_"
-      "point,+SPV_INTEL_arbitrary_precision_floating_point,+SPV_INTEL_variable_length_array,+SPV_"
-      "INTEL_fp_fast_math_mode,+SPV_INTEL_fpga_cluster_attributes,+SPV_INTEL_loop_fuse,+"
-      SPIRV_INTEL_LONG_CONSTANT_EXT_NAME ",+SPV_INTEL_fpga_invocation_pipelining_attributes,+SPV_INTEL_fpga_"
-      "dsp_control,+SPV_INTEL_arithmetic_fence,+SPV_INTEL_runtime_aligned,"
-      "+SPV_INTEL_optnone,+SPV_INTEL_token_type,+SPV_INTEL_bfloat16_conversion,+SPV_INTEL_joint_"
-      "matrix,+SPV_INTEL_hw_thread_queries,+SPV_INTEL_memory_access_aliasing,+SPV_EXT_relaxed_printf_string_address_space"
+      getSpirvExtensionOption(AllowedExtensions)
   };
   for(const auto& S : Args) {
     out.push_back(S);
@@ -335,7 +381,7 @@ bool LLVMToSpirvTranslator::translateToBackendFormat(llvm::Module &FlavoredModul
       "-o=" + OutputFileName
   };
   if(UseIntelLLVMSpirvArgs)
-    appendIntelLLVMSpirvOptions(Args);
+    appendIntelLLVMSpirvOptions(Args, AllowedSpirvExtensions);
   else {
     Args.push_back("-spirv-max-version=1.3");
     Args.push_back("-spirv-ext=+SPV_EXT_relaxed_printf_string_address_space");
@@ -378,6 +424,10 @@ bool LLVMToSpirvTranslator::translateToBackendFormat(llvm::Module &FlavoredModul
 bool LLVMToSpirvTranslator::applyBuildOption(const std::string &Option, const std::string &Value) {
   if(Option == "spirv-dynamic-local-mem-allocation-size") {
     this->DynamicLocalMemSize = static_cast<unsigned>(std::stoi(Value));
+    return true;
+  }
+  if(Option == "spirv-allowed-extensions") {
+    this->AllowedSpirvExtensions = Value;
     return true;
   }
 

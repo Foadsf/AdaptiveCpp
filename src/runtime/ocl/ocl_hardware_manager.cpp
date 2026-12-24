@@ -23,7 +23,15 @@
 #include <array>
 // #include <limits>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+// Not yet part of the OpenCL headers that we build against
+#ifndef CL_DEVICE_SPIRV_EXTENSIONS_KHR
+#define CL_DEVICE_SPIRV_EXTENSIONS_KHR 0x12BA
+#endif
 
 namespace hipsycl {
 namespace rt {
@@ -169,6 +177,67 @@ bool should_include_device(const std::string& dev_name, const cl::Device& dev) {
   return true;
 }
 
+// Only used for drivers without cl_khr_spirv_queries: SPIR-V extensions that
+// can be inferred from the OpenCL extensions of the device.
+std::string infer_spirv_extensions(const std::string& cl_extensions) {
+  constexpr std::pair<std::string_view, std::string_view> spirv_to_cl_extension[] = {
+    {"SPV_KHR_expect_assume", "cl_khr_expect_assume"},
+    {"SPV_KHR_no_integer_wrap_decoration", "cl_khr_spirv_no_integer_wrap_decoration"},
+    {"SPV_EXT_shader_atomic_float_add", "cl_ext_float_atomics"},
+    {"SPV_EXT_shader_atomic_float_min_max", "cl_ext_float_atomics"},
+    {"SPV_EXT_relaxed_printf_string_address_space", "cl_ext_relaxed_printf_string_address_space"},
+    // Needed by sub-group shuffles
+    {"SPV_INTEL_subgroups", "cl_intel_subgroups"}
+  };
+
+  // Append delimiter to avoid matching e.g. cl_intel_subgroups_short
+  const std::string available = " " + cl_extensions + " ";
+  std::string result;
+  for(const auto& [spirv_ext, cl_ext] : spirv_to_cl_extension) {
+    if(available.find(" " + std::string{cl_ext} + " ") != std::string::npos) {
+      if(!result.empty())
+        result += ",";
+      result += spirv_ext;
+    }
+  }
+  return result;
+}
+
+std::optional<std::string>
+query_allowed_spirv_extensions(const cl::Device &dev,
+                               const std::string &cl_extensions) {
+  if(application::get_settings().get<setting::ocl_allow_all_spirv_extensions>())
+    return {};
+
+  if(cl_extensions.find("cl_khr_spirv_queries") != std::string::npos) {
+    std::size_t size = 0;
+    cl_int err = clGetDeviceInfo(dev.get(), CL_DEVICE_SPIRV_EXTENSIONS_KHR, 0,
+                                 nullptr, &size);
+    std::vector<const char*> supported(size / sizeof(const char*));
+    if(err == CL_SUCCESS && !supported.empty())
+      err = clGetDeviceInfo(dev.get(), CL_DEVICE_SPIRV_EXTENSIONS_KHR, size,
+                            supported.data(), nullptr);
+    if(err == CL_SUCCESS) {
+      std::string result;
+      for(const char* ext : supported) {
+        if(!result.empty())
+          result += ",";
+        result += ext;
+      }
+      return result;
+    }
+  }
+
+  HIPSYCL_DEBUG_WARNING
+      << "ocl_hardware_manager: OpenCL device '"
+      << info_query<CL_DEVICE_NAME, std::string>(dev)
+      << "' does not report which SPIR-V extensions it supports; only using "
+         "those that can be inferred from its OpenCL extensions. Set "
+         "ACPP_RT_OCL_ALLOW_ALL_SPIRV_EXTENSIONS=1 to override."
+      << std::endl;
+  return infer_spirv_extensions(cl_extensions);
+}
+
 }
 
 ocl_hardware_context::ocl_hardware_context(const cl::Device &dev,
@@ -184,6 +253,8 @@ ocl_hardware_context::ocl_hardware_context(const cl::Device &dev,
   if(platform_name == "Intel(R) OpenCL Graphics" || platform_name == "Intel(R) OpenCL")
     _has_intel_extension_profile = true;
   std::string extensions = info_query<CL_DEVICE_EXTENSIONS, std::string>(dev);
+  if(!_has_intel_extension_profile)
+    _allowed_spirv_extensions = query_allowed_spirv_extensions(dev, extensions);
   _has_cl_khr_priority_hints_extension = (extensions.find("cl_khr_priority_hints") != std::string::npos);
   _has_cl_khr_subgroup_extended_types_extension = (extensions.find("cl_khr_subgroup_extended_types") != std::string::npos);
 #ifdef CL_DEVICE_SINGLE_FP_ATOMIC_CAPABILITIES_EXT
@@ -222,6 +293,11 @@ ocl_hardware_context::ocl_hardware_context(const cl::Device &dev,
   std::string name = info_query<CL_DEVICE_NAME, std::string>(dev);
   uid_hash(vendor.data(), vendor.size());
   uid_hash(name.data(), name.size());
+  // The generated SPIR-V depends on the allowed extensions. Since the device uid
+  // is part of the binary configuration, there is no need to hash them again for
+  // every kernel launch.
+  if(_allowed_spirv_extensions)
+    uid_hash(_allowed_spirv_extensions->data(), _allowed_spirv_extensions->size());
   _device_uid = uid_hash.get_current_hash();
 }
 
@@ -251,6 +327,11 @@ std::string ocl_hardware_context::get_vendor_name() const {
 
 std::string ocl_hardware_context::get_device_arch() const {
   return "OpenCL " + info_query<CL_DEVICE_OPENCL_C_VERSION, std::string>(_dev);
+}
+
+const std::optional<std::string>&
+ocl_hardware_context::get_allowed_spirv_extensions() const {
+  return _allowed_spirv_extensions;
 }
 
 bool ocl_hardware_context::has_intel_extension_profile() const {

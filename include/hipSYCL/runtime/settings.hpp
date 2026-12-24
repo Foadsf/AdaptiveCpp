@@ -74,6 +74,7 @@ enum class setting {
   gc_trigger_batch_size,
   ocl_no_shared_context,
   ocl_show_all_devices,
+  ocl_allow_all_spirv_extensions,
   no_jit_cache_population,
   adaptivity_level,
   jitopt_iads_relative_threshold,
@@ -111,6 +112,7 @@ HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::sscp_failed_ir_dump_directory,
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::gc_trigger_batch_size, "rt_gc_trigger_batch_size", std::size_t)
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::ocl_no_shared_context, "rt_ocl_no_shared_context", bool)
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::ocl_show_all_devices, "rt_ocl_show_all_devices", bool)
+HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::ocl_allow_all_spirv_extensions, "rt_ocl_allow_all_spirv_extensions", bool)
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::no_jit_cache_population, "rt_no_jit_cache_population", bool)
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::adaptivity_level, "adaptivity_level", int)
 HIPSYCL_RT_MAKE_SETTING_TRAIT(setting::jitopt_iads_relative_threshold, "jitopt_iads_relative_threshold", double)
@@ -154,6 +156,8 @@ public:
       return _ocl_no_shared_context;
     } else if constexpr(S == setting::ocl_show_all_devices) {
       return _ocl_show_all_devices;
+    } else if constexpr(S == setting::ocl_allow_all_spirv_extensions) {
+      return _ocl_allow_all_spirv_extensions;
     } else if constexpr(S == setting::no_jit_cache_population) {
       return _no_jit_cache_population;
     } else if constexpr(S == setting::adaptivity_level) {
@@ -207,6 +211,8 @@ public:
         get_configuration_or_default<setting::ocl_no_shared_context>(false);
     _ocl_show_all_devices =
         get_configuration_or_default<setting::ocl_show_all_devices>(false);
+    _ocl_allow_all_spirv_extensions =
+        get_configuration_or_default<setting::ocl_allow_all_spirv_extensions>(false);
     _no_jit_cache_population =
         get_configuration_or_default<setting::no_jit_cache_population>(false);
     _adaptivity_level =
@@ -249,6 +255,7 @@ private:
   visibility_mask_t _visibility_mask;
   bool _ocl_no_shared_context;
   bool _ocl_show_all_devices;
+  bool _ocl_allow_all_spirv_extensions;
   bool _no_jit_cache_population;
   int _adaptivity_level;
   double _jitopt_iads_relative_threshold;
